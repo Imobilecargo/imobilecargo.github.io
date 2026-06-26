@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Jasper's Workshop — re-building</title>
+<meta name="description" content="Jasper's Workshop is being re-built. Back up and running Monday the 29th." />
+<style>
+  :root{
+    --accent:#7F6BD6;
+    --bg:#faf9f7; --card:#ffffff; --text:#1b1b1a; --muted:#6b6a66; --border:#e6e4df;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#121109; --card:#1b1a13; --text:#ece9e2; --muted:#9d9b92; --border:#312f29; }
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+       min-height:100vh;gap:0;background:var(--bg);color:var(--text);text-align:center;
+       font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+       padding:32px 20px;-webkit-font-smoothing:antialiased}
+  .brand{font-size:13px;letter-spacing:0.14em;color:var(--muted);margin-bottom:22px}
+  h1{font-size:clamp(30px,6vw,46px);margin:0 0 10px;letter-spacing:-0.02em}
+  .dots{color:var(--accent)}
+  .sub{font-size:clamp(16px,3vw,19px);color:var(--muted);margin:0 0 30px}
+  .sub b{color:var(--text);font-weight:600}
+  .game{width:100%;max-width:600px;background:var(--card);border:1px solid var(--border);
+        border-radius:16px;padding:14px 14px 10px;overflow:hidden}
+  canvas{display:block;width:100%;height:auto;image-rendering:pixelated;
+         touch-action:manipulation;cursor:pointer}
+  .hint{font-size:13px;color:var(--muted);margin:12px 0 0}
+  footer{margin-top:26px;font-size:13px;color:var(--muted)}
+  footer a{color:var(--accent);text-decoration:none}
+</style>
+</head>
+<body>
+  <div class="brand">Jasper's Workshop</div>
+  <h1>Re-building<span class="dots">…</span></h1>
+  <p class="sub">Up and running again on <b>Monday the 29th</b>.</p>
+
+  <div class="game">
+    <canvas id="game" width="600" height="180" role="img"
+      aria-label="A small dinosaur running game. Press space or tap to make the dinosaur jump over cacti."></canvas>
+    <p class="hint">While you wait — press space or tap to jump.</p>
+  </div>
+
+  <footer>Built by <a href="https://github.com/imobilecargo">@imobilecargo</a> · back shortly</footer>
+
+<script>
+(function(){
+  var c = document.getElementById('game'),
+      x = c.getContext('2d'),
+      W = c.width, H = c.height, groundY = 150,
+      dark = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches,
+      FG = dark ? '#e8e6df' : '#535353',
+      CARD = dark ? '#1b1a13' : '#ffffff',
+      CLOUD = dark ? '#34322a' : '#e9e7e0';
+
+  var dino, obstacles, clouds, speed, score, state, spawnTimer, legTimer, legFrame, groundOff;
+
+  function reset(){
+    dino = { x:60, y:groundY-52, vy:0, onGround:true };
+    obstacles = [];
+    clouds = [{x:380,y:34},{x:560,y:58}];
+    speed = 6; score = 0; spawnTimer = 55;
+    legTimer = 0; legFrame = 0; groundOff = 0;
+    state = 'ready';
+  }
+
+  function jump(){
+    if(state==='ready'){ state='running'; return; }
+    if(state==='over'){ reset(); state='running'; return; }
+    if(dino.onGround){ dino.vy = -11; dino.onGround = false; }
+  }
+
+  window.addEventListener('keydown', function(e){
+    if(e.code==='Space' || e.code==='ArrowUp' || e.key===' '){ e.preventDefault(); jump(); }
+  });
+  c.addEventListener('pointerdown', function(e){ e.preventDefault(); jump(); });
+
+  function spawn(){
+    var big = Math.random() < 0.4,
+        w = big ? 18 : 13,
+        h = big ? 42 : 30;
+    obstacles.push({ x:W+10, y:groundY-h, w:w, h:h });
+    spawnTimer = 55 + Math.floor(Math.random()*75);
+  }
+
+  function hit(a,b){
+    return a.x < b.x+b.w && a.x+a.w > b.x && a.y < b.y+b.h && a.y+a.h > b.y;
+  }
+
+  function update(){
+    for(var i=0;i<clouds.length;i++){
+      clouds[i].x -= (state==='running' ? 1 : 0.3);
+      if(clouds[i].x < -40){ clouds[i].x = W + Math.random()*120; clouds[i].y = 22 + Math.random()*54; }
+    }
+    if(state!=='running') return;
+
+    dino.vy += 0.7; dino.y += dino.vy;
+    if(dino.y >= groundY-52){ dino.y = groundY-52; dino.vy = 0; dino.onGround = true; }
+
+    score += 1;
+    speed = 6 + score/900;
+    groundOff = (groundOff + speed) % 24;
+
+    if(--spawnTimer <= 0) spawn();
+    for(var i=0;i<obstacles.length;i++) obstacles[i].x -= speed;
+    obstacles = obstacles.filter(function(o){ return o.x + o.w > -10; });
+
+    var db = { x:dino.x+9, y:dino.y+4, w:30, h:44 };
+    for(var i=0;i<obstacles.length;i++){ if(hit(db, obstacles[i])) state='over'; }
+
+    if(++legTimer > 6){ legTimer = 0; legFrame ^= 1; }
+  }
+
+  function rect(ax,ay,aw,ah){ x.fillRect(Math.round(ax), Math.round(ay), aw, ah); }
+
+  function drawDino(){
+    var dx = dino.x, dy = dino.y;
+    x.fillStyle = FG;
+    rect(dx+0, dy+16, 12, 7);      // tail
+    rect(dx+8, dy+12, 22, 20);     // body
+    rect(dx+24, dy+8, 9, 11);      // neck
+    rect(dx+28, dy+0, 20, 16);     // head
+    rect(dx+40, dy+14, 8, 4);      // jaw
+    rect(dx+28, dy+24, 5, 7);      // arm
+    x.fillStyle = CARD;
+    rect(dx+40, dy+4, 4, 4);       // eye
+    x.fillStyle = FG;
+    if(dino.onGround){
+      if(legFrame===0){ rect(dx+12, dy+34, 7, 18); rect(dx+12, dy+50, 11, 2); rect(dx+26, dy+34, 7, 12); }
+      else { rect(dx+12, dy+34, 7, 12); rect(dx+26, dy+34, 7, 18); rect(dx+26, dy+50, 11, 2); }
+    } else {
+      rect(dx+13, dy+34, 7, 18); rect(dx+27, dy+34, 7, 18);
+    }
+  }
+
+  function drawCactus(o){
+    x.fillStyle = FG;
+    var cx=o.x, cy=o.y, w=o.w, h=o.h, side=(w-6)/2;
+    rect(cx+side, cy, 6, h);
+    rect(cx, cy+h*0.30, 4, h*0.22); rect(cx, cy+h*0.46, side, 5);
+    rect(cx+w-4, cy+h*0.22, 4, h*0.22); rect(cx+side+6, cy+h*0.40, side, 5);
+  }
+
+  function drawClouds(){
+    x.fillStyle = CLOUD;
+    for(var i=0;i<clouds.length;i++){
+      var cl=clouds[i];
+      rect(cl.x, cl.y+6, 34, 8); rect(cl.x+9, cl.y, 20, 13);
+    }
+  }
+
+  function drawGround(){
+    x.fillStyle = FG;
+    rect(0, groundY, W, 2);
+    for(var i=-1;i<W/24+2;i++){ rect(i*24 - groundOff, groundY+5, 9, 2); }
+  }
+
+  function render(){
+    x.clearRect(0,0,W,H);
+    drawClouds();
+    drawGround();
+    for(var i=0;i<obstacles.length;i++) drawCactus(obstacles[i]);
+    drawDino();
+
+    x.fillStyle = FG;
+    x.font = '14px "Courier New", monospace';
+    x.textBaseline = 'top';
+    x.textAlign = 'right';
+    var s = String(Math.floor(score/5)); while(s.length<5) s='0'+s;
+    x.fillText(s, W-12, 12);
+
+    x.textAlign = 'center';
+    if(state==='ready') x.fillText('press space or tap to jump', W/2, 18);
+    if(state==='over'){ x.fillText('game over — press space or tap to retry', W/2, 18); }
+  }
+
+  function loop(){ update(); render(); requestAnimationFrame(loop); }
+  reset(); loop();
+})();
+</script>
+</body>
+</html>
